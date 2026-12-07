@@ -1,0 +1,41 @@
+name: daily-update
+
+on:
+  schedule:
+    # 北京时间每天 15:00 = UTC 07:00
+    - cron: "0 7 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run update
+        env:
+          YOUWANT_TEL: ${{ secrets.YOUWANT_TEL }}
+          YOUWANT_PWD: ${{ secrets.YOUWANT_PWD }}
+          SKIP_PUSH: "1"
+        run: python3 update_rank.py
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then
+            echo "无变更，跳过提交"
+          else
+            git commit -m "daily update $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
+            git push origin main
+          fi
