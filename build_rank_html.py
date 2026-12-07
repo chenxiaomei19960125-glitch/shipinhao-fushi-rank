@@ -65,6 +65,10 @@ HTML = r"""<!DOCTYPE html>
   .num { font-size:14px; font-weight:600; }
   .amount { color:#1f2329; } .sales { color:#4e5969; }
   .empty { text-align:center; padding:40px; color:var(--muted); }
+  th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
+  th.sortable:hover { color:var(--primary); }
+  .sarrow { margin-left:4px; color:#c9cdd4; font-size:11px; }
+  .sarrow.on { color:var(--primary); font-weight:700; }
   footer { margin-top:20px; font-size:12px; color:var(--muted); text-align:center; line-height:1.8; }
   @media (max-width:720px) { .prod .name { max-width:200px; } }
 </style>
@@ -110,6 +114,46 @@ var curCat3 = '';
 function fmtPrice(p){ return p ? ('¥'+p) : '—'; }
 function parseSales(s){ s=String(s||''); var n=parseFloat(s.replace(/w/g,''))||0; if(/w$/.test(s)) n*=10000; return n; }
 
+var sortState = {}; // gid -> {key:'amount'|'sales', dir:'desc'|'asc'}
+function getSort(gid){ if(!sortState[gid]) sortState[gid]={key:'amount',dir:'desc'}; return sortState[gid]; }
+function itemVal(it,key){ return key==='sales' ? parseSales(it.sales) : (it.amountYuan||0); }
+function sortGroupItems(g,key,dir){
+  g.items.sort(function(a,b){
+    var va=itemVal(a,key), vb=itemVal(b,key);
+    return dir==='asc' ? va-vb : vb-va;
+  });
+}
+function findGroup(gid){
+  var d=currentData();
+  for(var i=0;i<d.cat3list.length;i++){ if(String(d.cat3list[i].id)===String(gid)) return d.cat3list[i]; }
+  return null;
+}
+function theadHTML(g){
+  var st=getSort(g.id);
+  function arrow(key){ return '<span class="sarrow'+(st.key===key?' on':'')+'">'+(st.key===key?(st.dir==='asc'?'▲':'▼'):'⇅')+'</span>'; }
+  return '<table><thead><tr>'
+    + '<th style="width:52px;text-align:center;">排名</th>'
+    + '<th>商品名称</th><th>客单价</th>'
+    + '<th class="sortable" data-sort="sales">销量'+arrow('sales')+'</th>'
+    + '<th class="sortable" data-sort="amount">销售额'+arrow('amount')+'</th>'
+    + '</tr></thead>';
+}
+function tbodyHTML(g){
+  var items=g.items||[];
+  var html='<tbody>';
+  if(!items.length){ html+='<tr><td colspan="5" class="empty">该三级类目暂无上榜商品</td></tr>'; }
+  items.forEach(function(it,i){
+    var rcls=i===0?'r1':(i===1?'r2':(i===2?'r3':''));
+    html+='<tr><td class="rank '+rcls+'" style="text-align:center;">'+(i+1)+'</td>'
+      + '<td><div class="prod"><img src="'+(it.img||'')+'" loading="lazy" onerror="this.style.visibility=\'hidden\'" alt=""><div class="name">'+(it.title||'')+'</div></div></td>'
+      + '<td class="price">'+fmtPrice(it.price)+'</td>'
+      + '<td class="num sales">'+(it.sales||'—')+'</td>'
+      + '<td class="num amount">'+(it.amount||'—')+'</td></tr>';
+  });
+  html+='</tbody>';
+  return html;
+}
+
 function currentData(){ return DATA[curPeriod]; }
 
 function cat3List(){
@@ -139,9 +183,9 @@ function fillCatSel(){
 function render(){
   var d = currentData();
   var groups = cat3List().filter(function(c){ return !curCat3 || String(c.id)===String(curCat3); });
-  // 组内按销售额排序
   groups.forEach(function(g){
-    g.items.sort(function(a,b){ return (b.amountYuan||0)-(a.amountYuan||0); });
+    var st = getSort(g.id);
+    sortGroupItems(g, st.key, st.dir);
   });
   var box = document.getElementById('content');
   var html = '';
@@ -158,30 +202,39 @@ function render(){
       + '<span class="t3">'+g.cat3+'</span>'
       + (g.cat2?('<span class="t2">· '+g.cat2+'</span>'):'')
       + '<span class="cnt">'+items.length+' 个商品</span></div>';
-    html += '<table><thead><tr><th style="width:52px;text-align:center;">排名</th><th>商品名称</th><th>客单价</th><th>销量</th><th>销售额</th></tr></thead><tbody>';
-    if(!items.length){ html += '<tr><td colspan="5" class="empty">该三级类目暂无上榜商品</td></tr>'; }
-    items.forEach(function(it,i){
-      var rcls = i===0?'r1':(i===1?'r2':(i===2?'r3':''));
-      html += '<tr><td class="rank '+rcls+'" style="text-align:center;">'+(i+1)+'</td>'
-        + '<td><div class="prod"><img src="'+(it.img||'')+'" loading="lazy" onerror="this.style.visibility=\'hidden\'" alt=""><div class="name">'+(it.title||'')+'</div></div></td>'
-        + '<td class="price">'+fmtPrice(it.price)+'</td>'
-        + '<td class="num sales">'+(it.sales||'—')+'</td>'
-        + '<td class="num amount">'+(it.amount||'—')+'</td></tr>';
-    });
-    html += '</tbody></table></div>';
+    html += theadHTML(g) + tbodyHTML(g) + '</table></div>';
   });
   box.innerHTML = html;
   document.getElementById('subLine').textContent = '数据来源：友望数据（视频号电商） · '+d.label+'（'+d.date+'） · 共 '+(groups.length)+' 个三级类目 · '+totalItems+' 条商品';
-  // 折叠交互
-  box.querySelectorAll('.grp-hd').forEach(function(hd){
-    hd.addEventListener('click', function(){
-      var grp = hd.parentElement;
-      grp.classList.toggle('open');
-      var tb = grp.querySelector('table');
-      if(tb) tb.style.display = grp.classList.contains('open') ? '' : 'none';
-    });
-  });
 }
+
+// 事件委托（折叠 + 排序，只绑定一次）
+(function(){
+  var box = document.getElementById('content');
+  box.addEventListener('click', function(ev){
+    var th = ev.target.closest('th.sortable');
+    if(th){
+      var grp = th.closest('.grp');
+      var g = findGroup(grp.getAttribute('data-gid'));
+      if(!g) return;
+      var st = getSort(g.id);
+      var key = th.getAttribute('data-sort');
+      if(st.key===key){ st.dir = st.dir==='desc' ? 'asc' : 'desc'; }
+      else { st.key = key; st.dir = 'desc'; }
+      sortGroupItems(g, st.key, st.dir);
+      grp.querySelector('thead').outerHTML = theadHTML(g);
+      grp.querySelector('tbody').outerHTML = tbodyHTML(g);
+      return;
+    }
+    var hd = ev.target.closest('.grp-hd');
+    if(hd){
+      var grp2 = hd.parentElement;
+      grp2.classList.toggle('open');
+      var tb2 = grp2.querySelector('table');
+      if(tb2) tb2.style.display = grp2.classList.contains('open') ? '' : 'none';
+    }
+  });
+})();
 
 var CAT_ORDER = __CAT_ORDER__;
 document.querySelectorAll('.pill[data-key]').forEach(function(b){
