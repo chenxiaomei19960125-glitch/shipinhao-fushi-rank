@@ -141,7 +141,7 @@ function render(){
   var groups = cat3List().filter(function(c){ return !curCat3 || String(c.id)===String(curCat3); });
   // 组内按销售额排序
   groups.forEach(function(g){
-    g.items.slice().sort(function(a,b){ return (b.amountYuan||0)-(a.amountYuan||0); });
+    g.items.sort(function(a,b){ return (b.amountYuan||0)-(a.amountYuan||0); });
   });
   var box = document.getElementById('content');
   var html = '';
