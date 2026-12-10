@@ -28,7 +28,8 @@ DAILY_DIR = WORKDIR + "/data/daily"
 HISTORY_DAYS = 3  # 历史日榜保留天数（滚动）
 
 # 限速：全局最小请求间隔（秒），避免触发平台「操作过于频繁」封禁
-MIN_GAP = 0.35
+# 平台风控较严（曾因 ~15 请求/秒被封），这里压到约 2 请求/秒
+MIN_GAP = 0.5
 _rate_lock = threading.Lock()
 _last_req = [0.0]
 
@@ -274,13 +275,17 @@ def main():
         json.dump(out, f, ensure_ascii=False)
     log("rank_data.json 已生成")
 
-    # 2) 历史日榜快照（滚动 HISTORY_DAYS 天）
+    # 2) 历史日榜快照
+    #    日常只写「昨天」的快照（复用第 1 步已抓的日榜数据，零额外请求），历史自然累积；
+    #    首次回填旧日期可设置环境变量 BACKFILL_DAYS=7 一次性补齐。
     os.makedirs(DAILY_DIR, exist_ok=True)
     today = datetime.datetime.now(TZ).date()
-    daily_dates = []
-    for i in range(HISTORY_DAYS):
-        d = today - datetime.timedelta(days=1 + i)
-        daily_dates.append(d)
+    try:
+        backfill = int(os.environ.get("BACKFILL_DAYS") or 0)
+    except ValueError:
+        backfill = 0
+    span = max(HISTORY_DAYS, backfill)
+    daily_dates = [today - datetime.timedelta(days=1 + i) for i in range(span)]
 
     yesterday = today - datetime.timedelta(days=1)
     for d in daily_dates:
@@ -289,23 +294,26 @@ def main():
         if os.path.exists(fpath):
             continue  # 已存在，跳过
         if d == yesterday:
-            cat3list = out["day"]["cat3list"]  # 复用已抓取的日榜
-        else:
+            cat3list = out["day"]["cat3list"]  # 复用已抓取的日榜，零额外请求
+        elif backfill:
             cat3list = fetch_groups(cookie, groups, 1, dc)
+        else:
+            continue  # 非回填模式不主动补旧日期
         snap = {"label": "日榜", "date": d.strftime("%Y-%m-%d"), "cat3list": cat3list}
         with open(fpath, "w", encoding="utf-8") as f:
             json.dump(snap, f, ensure_ascii=False)
         log(f"历史快照 {d.strftime('%Y-%m-%d')} 已生成")
 
-    # 清理过期快照
-    keep = {d.strftime("%Y-%m-%d") for d in daily_dates}
-    for fn in os.listdir(DAILY_DIR):
-        if fn.endswith(".json") and fn != "manifest.json":
-            if fn[:-5] not in keep:
-                os.remove(f"{DAILY_DIR}/{fn}")
+    # 清理过期快照（保留已有日期，最多 HISTORY_DAYS 个最新）
+    existing = sorted([fn[:-5] for fn in os.listdir(DAILY_DIR)
+                       if fn.endswith(".json") and fn != "manifest.json"], reverse=True)
+    keep = set(existing[:HISTORY_DAYS])
+    for fn in existing:
+        if fn not in keep:
+            os.remove(f"{DAILY_DIR}/{fn}.json")
     with open(f"{DAILY_DIR}/manifest.json", "w", encoding="utf-8") as f:
-        json.dump([d.strftime("%Y-%m-%d") for d in daily_dates], f, ensure_ascii=False)
-    log("历史快照 manifest 已生成")
+        json.dump(sorted(keep, reverse=True), f, ensure_ascii=False)
+    log(f"历史快照 manifest 已生成（{len(keep)} 天）")
 
     # 3) 生成网页
     subprocess.run([sys.executable, WORKDIR + "/build_rank_html.py"], check=True)
