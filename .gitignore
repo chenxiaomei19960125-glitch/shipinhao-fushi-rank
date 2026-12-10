@@ -5,5 +5,8 @@
 !build_rank_html.py
 !.github/
 !.github/**
+!data/
+!data/daily/
+!data/daily/**
 credentials.txt
 rank_data.json
