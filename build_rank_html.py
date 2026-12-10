@@ -276,7 +276,8 @@ function render(){
     var th=ev.target.closest('th.sortable');
     if(th){
       var grp=th.closest('.grp');
-      var gid=grp.getAttribute('data-gid');
+      var hd=grp.querySelector('.grp-hd');
+      var gid=hd?hd.getAttribute('data-gid'):null;
       var g=null, d=getCurrentData();
       (d.cat3list||[]).forEach(function(x){ if(String(x.id)===String(gid)) g=x; });
       if(!g) return;
