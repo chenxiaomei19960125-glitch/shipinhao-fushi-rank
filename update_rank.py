@@ -271,6 +271,12 @@ def main():
         log(f"{p['label']}: {n_cat3} 个组有商品, 共 {n_items} 条")
         out[pk] = {"label": p["label"], "date": p["date"], "cat3list": cat3list}
 
+    # 安全护栏：抓取结果为空时中止，绝不覆盖线上已有数据
+    total_items = sum(len(x["items"]) for p in out.values() for x in p["cat3list"])
+    if total_items == 0:
+        raise FatalError("本次抓取全部为空（账号可能被限流/封禁），已中止，不覆盖线上数据")
+    log(f"三个维度合计 {total_items} 条")
+
     with open(WORKDIR + "/rank_data.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
     log("rank_data.json 已生成")
